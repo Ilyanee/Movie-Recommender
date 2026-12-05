@@ -18,3 +18,8 @@ OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
 WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "cpu")
 WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
+
+# --- Posters ---
+POSTER_SOURCE = os.getenv("POSTER_SOURCE", "local")   # "local" | "tmdb"
+POSTER_MODE   = os.getenv("POSTER_MODE", "stable")    # "stable" | "random"
+POSTERS_DIR   = FRONTEND_DIR / "images"

@@ -1,6 +1,8 @@
 import logging
+import random
+from functools import lru_cache
 
-from backend.config import MIN_SEED_RATING
+from backend.config import MIN_SEED_RATING, POSTER_MODE, POSTER_SOURCE, POSTERS_DIR
 from backend.database.database import get_user_feedback
 from backend.model.engine import get_engine
 from backend.tools.tools import load_movie_catalog
@@ -43,13 +45,63 @@ def recommend_for_user(user_id="default", top_k=10):
     return result
 
 
+@lru_cache(maxsize=1)
+def load_local_posters():
+    """Liste triée des fichiers poster_*.png dans POSTERS_DIR.
+
+    Retourne une liste de noms de fichiers (str). Ne suppose pas qu'il y en a 400.
+    """
+    if not POSTERS_DIR.exists():
+        return []
+    files = sorted(p.name for p in POSTERS_DIR.glob("poster_*.png"))
+    return files
+
+
+def local_poster_url(tmdb_id):
+    """Retourne un chemin relatif "images/poster_XXXX.png" ou None.
+
+    - "stable" : même tmdb_id -> même poster (modulo taille du pool).
+    - "random" : tirage sans remise quand possible.
+    """
+    pool = load_local_posters()
+    if not pool:
+        return None
+
+    if POSTER_MODE == "random":
+        name = random.choice(pool)
+    else:  # "stable"
+        name = pool[int(tmdb_id) % len(pool)]
+
+    return f"images/{name}"
+
+
 def with_poster(items):
-    """Joint poster_path depuis le catalogue et ajoute poster_url + in_model."""
+    """Joint poster_path depuis le catalogue et ajoute poster_url + in_model.
+
+    Si POSTER_SOURCE == "local" et qu'un poster local est disponible,
+    poster_url pointe vers le poster local. Sinon, comportement TMDB.
+
+    En mode "random" avec POSTER_SOURCE == "local", on tire sans remise
+    (random.sample) quand len(items) <= len(pool) pour éviter les doublons
+    sur une même réponse.
+    """
     catalog = load_movie_catalog()
     engine = get_engine()
     poster_base = "https://image.tmdb.org/t/p/w342"
     out = []
-    for item in items:
+
+    # Pré-calcul des posters locaux en mode random sans doublons
+    local_names = None
+    if POSTER_SOURCE == "local" and POSTER_MODE == "random":
+        pool = load_local_posters()
+        if pool:
+            n = len(items)
+            if n <= len(pool):
+                local_names = random.sample(pool, n)
+            else:
+                local_names = [random.choice(pool) for _ in range(n)]
+
+    for i, item in enumerate(items):
         tmdb_id = int(item["tmdb_id"])
         row = catalog[catalog["tmdb_id"] == tmdb_id]
         poster_path = None
@@ -57,7 +109,16 @@ def with_poster(items):
             raw = row.iloc[0].get("poster_path")
             if raw is not None and not pd.isna(raw):
                 poster_path = str(raw)
-        poster_url = f"{poster_base}{poster_path}" if poster_path else None
+
+        if POSTER_SOURCE == "local":
+            if POSTER_MODE == "random" and local_names is not None:
+                poster_url = f"images/{local_names[i]}"
+            else:
+                local_url = local_poster_url(tmdb_id)
+                poster_url = local_url  # None si pool vide -> pas de fallback TMDB
+        else:
+            poster_url = f"{poster_base}{poster_path}" if poster_path else None
+
         out.append({
             **item,
             "poster_path": poster_path,
