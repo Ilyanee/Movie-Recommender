@@ -171,6 +171,9 @@ def load_movie_catalog() -> pd.DataFrame:
 
     catalog = catalog.copy().reset_index(drop=True)
 
+    if "poster_path" not in catalog.columns:
+        catalog["poster_path"] = None
+
     for column in ("title", "original_title", "imdb_id", "genres"):
         catalog[column] = catalog[column].fillna("").astype(str)
 
@@ -544,6 +547,7 @@ def _movie_result(row: pd.Series, score: float, match_type: str) -> dict:
         "original_title": row["original_title"],
         "release_year": int(year) if pd.notna(year) else None,
         "genres": row["genres"],
+        "poster_path": row.get("poster_path") or None,
         "similarity": round(float(score), 2),
         "match_type": match_type,
     }
