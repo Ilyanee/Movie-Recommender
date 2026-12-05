@@ -44,7 +44,7 @@ The reranker used is a SetRank system to bypass positional bias from the first s
 <img width="2475" height="600" alt="training_curves" src="https://github.com/user-attachments/assets/f2fc3d75-9552-42c3-b1af-33c5bfc8b287" />
 
 - Role of the reranking:
-<img width="1650" height="630" alt="reranker_comparison" src="https://github.com/user-attachments/assets/4c221380-9552-42c3-b1af-33c5bfc8b287" />
+<img width="1650" height="630" alt="reranker_comparison" src="https://github.com/user-attachments/assets/1df1e18d-0a4c-4e0e-8913-c034cd276a39" />
 
 ## Inference (use)
 
