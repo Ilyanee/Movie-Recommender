@@ -550,7 +550,7 @@ def _movie_result(row: pd.Series, score: float, match_type: str) -> dict:
         "original_title": row["original_title"],
         "release_year": int(year) if pd.notna(year) else None,
         "genres": row["genres"],
-        "poster_path": row.get("poster_path") or None,
+        "poster_path": None if pd.isna(row.get("poster_path")) else str(row["poster_path"]),
         "similarity": round(float(score), 2),
         "match_type": match_type,
     }

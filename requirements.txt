@@ -19,6 +19,9 @@ langchain-ollama
 rapidfuzz
 metaphone
 
+# Env
+python-dotenv
+
 # Tests
 pytest
 pytest-asyncio
