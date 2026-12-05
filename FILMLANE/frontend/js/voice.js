@@ -5,6 +5,7 @@ const transcriptElement = document.getElementById("voice-transcript");
 const analysisSection = document.getElementById("voice-panel");
 const extractedElement = document.getElementById("voice-candidates");
 const candidatesElement = document.getElementById("voice-candidates");
+const voiceSummaryElement = document.getElementById("voice-summary");
 const finalResultElement = document.getElementById("voice-candidates");
 
 let socket = null;
@@ -42,6 +43,8 @@ async function startRecording() {
     analysisSection.classList.add("hidden");
     candidatesElement.innerHTML = "";
     finalResultElement.innerHTML = "";
+    if (voiceSummaryElement) voiceSummaryElement.innerHTML = "";
+    if (voiceSummaryElement) voiceSummaryElement.style.display = "none";
     currentVoiceResult = null;
     setStatus("Demande d'accès au microphone…");
 
@@ -63,7 +66,7 @@ async function startRecording() {
 
       if (message.type === "transcript") {
         transcriptElement.textContent = message.text || "Je n'ai pas encore reconnu de parole…";
-        if (message.final) setStatus("Transcription terminée. Analyse par Mistral…");
+        if (message.final) setStatus("Transcription terminée. Analyse par l'IA…");
       }
 
       if (message.type === "voice_result") {
@@ -149,7 +152,7 @@ function stopRecording() {
   if (!socket || socket.readyState !== WebSocket.OPEN) return;
   isStopping = true;
   stopButton.disabled = true;
-  setStatus("Finalisation de la transcription puis analyse par Mistral…");
+  setStatus("Finalisation de la transcription puis analyse par l'IA…");
   cleanupAudio();
   socket.send(JSON.stringify({ type: "stop" }));
 }
@@ -159,12 +162,18 @@ function displayVoiceResult(result) {
   extractedElement.innerHTML = `
     <p><strong>Titre identifié :</strong> ${escapeHtml(result.movie_title || result.title_mention || "Non identifié")}</p>
     <p><strong>Opinion extraite :</strong> ${escapeHtml(result.opinion || "Non identifiée")}</p>
-    <p class="muted">Confiance déclarée par Mistral : ${result.confidence ?? "—"}</p>
+    <p class="muted">Confiance déclarée par l'IA : ${result.confidence ?? "—"}</p>
   `;
 
   if (result.status === "selection_required") {
     setStatus("Film(s) trouvé(s) : confirme celui dont tu parlais.");
     candidatesElement.innerHTML = "<h4>Quel film voulais-tu noter ?</h4>";
+
+    // Auto-confirmer s'il n'y a qu'un seul candidat
+    if (result.candidates.length === 1) {
+      confirmMovie(result.candidates[0].tmdb_id);
+      return;
+    }
 
     result.candidates.forEach((movie) => {
       const card = document.createElement("div");
@@ -214,6 +223,20 @@ async function confirmMovie(tmdbId) {
     }
 
     const feedback = result.feedback;
+
+    // Résumé vocal dans le panneau dédié
+    if (result.summary) {
+      const s = result.summary;
+      const noteIgnoree = s.note_ignoree
+        ? " <span style=\"color:#ffb86b;font-size:12px;\">(note trop basse pour influencer les recommandations)</span>"
+        : "";
+      voiceSummaryElement.innerHTML = `
+        <p><strong>Vous avez dit :</strong> « ${escapeHtml(s.opinion || "")} »</p>
+        <p><strong>Film :</strong> ${escapeHtml(s.movie || "")} (${s.year ?? ""}) · <strong>Score :</strong> ${s.score === null ? "—" : s.score}/5 · <strong>Sentiment :</strong> ${escapeHtml(s.sentiment || "")}${noteIgnoree}</p>
+      `;
+      voiceSummaryElement.style.display = "block";
+    }
+
     finalResultElement.innerHTML = `
       <p class="success">Avis enregistré dans le résultat de traitement !</p>
       <h3>${escapeHtml(feedback.movie_title)} — ${feedback.release_year ?? ""}</h3>

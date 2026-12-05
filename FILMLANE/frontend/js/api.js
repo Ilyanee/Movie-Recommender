@@ -42,6 +42,19 @@ async function recommend(seeds, topK = 10, rerank = true) {
   return data || {};
 }
 
+/** Avis texte envoyé à l'agent puis sauvegardé (POST /api/agent/text) */
+async function agentText(movieTitle, opinion, selectedTmdbId) {
+  const data = await _fetchJson("/api/agent/text", {
+    method: "POST",
+    body: JSON.stringify({
+      movie_title: movieTitle,
+      opinion,
+      selected_tmdb_id: selectedTmdbId,
+    }),
+  });
+  return data || {};
+}
+
 /** Transforme un objet film backend en objet compatible avec le rendu existant. */
 function toFilm(m) {
   if (!m) return null;
@@ -57,4 +70,4 @@ function toFilm(m) {
 }
 
 // Exposition pour les scripts classiques (recommendations.js, voice.js)
-window.FilmLaneAPI = { searchMovies, popularMovies, recommend, toFilm };
+window.FilmLaneAPI = { searchMovies, popularMovies, recommend, agentText, toFilm };

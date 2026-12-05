@@ -16,6 +16,7 @@ from backend.tools.tools import (
 )
 from backend.database.database import init_db, save_feedback
 from backend.services.recommender_service import recommend_for_user, with_poster
+from backend.services.feedback_summary import build_summary
 from contextlib import asynccontextmanager
 
 logger = logging.getLogger(__name__)
@@ -150,6 +151,8 @@ async def confirm_movie(payload: ConfirmMovieRequest):
 
             if hasattr(feedback, "model_dump"):
                 result["feedback"] = feedback.model_dump()
+
+            result["summary"] = build_summary(feedback)
 
             logger.info("recommend_for_user debut: user=default top_k=10")
             try:

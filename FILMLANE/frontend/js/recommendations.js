@@ -1,6 +1,6 @@
 /* FilmLane - Recherche, notation, recommandations (API backend) */
 document.addEventListener("DOMContentLoaded", () => {
-  const { searchMovies, popularMovies, recommend, toFilm } = window.FilmLaneAPI || {};
+  const { searchMovies, popularMovies, recommend, agentText, toFilm } = window.FilmLaneAPI || {};
 
   const searchInput = document.getElementById("search-input");
   const btnMic = document.getElementById("btn-mic");
@@ -12,6 +12,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const closeRating = document.getElementById("close-rating");
   const closeReco   = document.getElementById("close-reco");
   const btnSeeReco  = document.getElementById("btn-see-reco");
+  const btnSendOpinion = document.getElementById("btn-send-opinion");
+  const opinionText = document.getElementById("opinion-text");
+  const opinionResult = document.getElementById("opinion-result");
   const starsContainer = document.getElementById("stars");
   const ratingResult   = document.getElementById("rating-result");
   const currentMovieTitle = document.getElementById("current-movie-title");
@@ -231,6 +234,55 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  // ---------- Avis texte (modal) ----------
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>\"']/g, char => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;"
+    }[char]));
+  }
+
+  if (btnSendOpinion) {
+    btnSendOpinion.addEventListener("click", async () => {
+      if (!currentMovie) {
+        if (opinionResult) opinionResult.textContent = "Aucun film sélectionné.";
+        return;
+      }
+      const texte = opinionText ? opinionText.value.trim() : "";
+      if (!texte) {
+        if (opinionResult) opinionResult.textContent = "Veuillez écrire un avis.";
+        return;
+      }
+      btnSendOpinion.disabled = true;
+      if (opinionResult) opinionResult.textContent = "Analyse…";
+      try {
+        const result = await agentText(currentMovie.title, texte, currentMovie.id);
+        if (result.status === "success") {
+          const s = result.summary || {};
+          const noteIgnoreeHtml = s.note_ignoree
+            ? '<p style="color:#ffb86b;font-size:12px;margin-top:4px;">(note trop basse pour influencer les recommandations)</p>'
+            : "";
+          if (opinionResult) opinionResult.innerHTML =
+            `<p>Film : ${escapeHtml(s.movie || "")} (${s.year ?? ""}) · <strong>Score :</strong> ${s.score === null ? "—" : s.score}/5 · <strong>Sentiment :</strong> ${escapeHtml(s.sentiment || "")}</p>${noteIgnoreeHtml}`;
+          // Enregistre dans les seeds seulement si score >= 3.5
+          if (s.score !== null && s.score >= 3.5) {
+            const seeds = getSeeds();
+            seeds[String(currentMovie.id)] = s.score;
+            saveSeeds(seeds);
+          }
+          if (overlayRating) overlayRating.classList.remove("open");
+          await showRecommendationsModal();
+        } else {
+          if (opinionResult) opinionResult.textContent = result.message || "Erreur inconnue.";
+        }
+      } catch (err) {
+        if (opinionResult) opinionResult.textContent = "Erreur lors de l'analyse.";
+        console.error(err);
+      } finally {
+        btnSendOpinion.disabled = false;
+      }
+    });
+  }
+
   if (overlayRating) overlayRating.addEventListener("click", (e) => {
     if (e.target === overlayRating) overlayRating.classList.remove("open");
   });
@@ -240,7 +292,35 @@ document.addEventListener("DOMContentLoaded", () => {
   if (closeReco) closeReco.addEventListener("click", () => overlayReco.classList.remove("open"));
 
   // ---------- Modal recommandations Top-K (via API) ----------
-  async function showRecommendationsModal() {
+  async function showRecommendationsModal(recs = null) {
+    // Si un tableau de recommandations est fourni (ex: depuis la voix), l'affiche directement
+    if (Array.isArray(recs)) {
+      const films = recs.map(toFilm).filter(Boolean);
+      if (recoTitle) recoTitle.textContent = "Recommandations basées sur votre dernier avis";
+      if (recoMovie) recoMovie.textContent = films.length > 0 ? films[0].title : "";
+      if (recoRating) recoRating.textContent = "";
+      if (recoIgnored) recoIgnored.style.display = "none";
+      if (!recoGrid) return;
+      recoGrid.innerHTML = "";
+      if (films.length === 0) {
+        recoGrid.innerHTML = "<p style='color:#cecaca;grid-column:1/-1;text-align:center;'>Aucune recommandation trouvée.</p>";
+      } else {
+        const fragment = document.createDocumentFragment();
+        films.forEach((film) => {
+          const card = document.createElement("article");
+          card.className = "reco-card";
+          card.innerHTML = `<img src="${film.image}" alt="${film.title}" loading="lazy" onerror="this.src='images/movie-1.png'"><div class="reco-title">${film.title}</div><div class="reco-rating">${film.rating} / 5 &#9733;</div>`;
+          card.style.cursor = "pointer";
+          card.addEventListener("click", () => openRatingModal(film));
+          fragment.appendChild(card);
+        });
+        recoGrid.appendChild(fragment);
+      }
+      if (overlayReco) overlayReco.classList.add("open");
+      return;
+    }
+
+    // Sinon, lit les seeds et appelle l'API comme avant
     const seeds = Object.entries(getSeeds()).map(([tmdb_id, rating]) => ({
       tmdb_id: parseInt(tmdb_id, 10),
       rating: parseInt(rating, 10),

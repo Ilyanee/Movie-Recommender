@@ -9,6 +9,7 @@ from backend.services.recommender_service import (
     recommend_for_user,
     with_poster,
 )
+from backend.services.feedback_summary import build_summary
 from backend.agent.agent import run_text_feedback
 from backend.database.database import save_feedback
 from backend.agent.schemas import MovieFeedbackResult, RatingResult
@@ -65,6 +66,8 @@ def agent_text(payload: TextFeedbackRequest):
                     evaluation=evaluation,
                 )
                 save_feedback(feedback_obj, "default")
+
+                result["summary"] = build_summary(feedback_dict)
 
                 recs = recommend_for_user("default", 10)["recommendations"]
                 result["recommendations"] = with_poster(recs)
