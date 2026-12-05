@@ -3,8 +3,7 @@ import json
 import os
 
 import numpy as np
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.staticfiles import StaticFiles
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from faster_whisper import WhisperModel
@@ -14,8 +13,8 @@ from backend.tools.tools import (
     search_movie,
     capture_movie_feedback,
 )
-
 from backend.database.database import init_db, save_feedback
+from backend.services.recommender_service import recommend_for_user, with_poster
 from contextlib import asynccontextmanager
 
 SAMPLE_RATE = 16_000
@@ -26,16 +25,7 @@ WHISPER_MODEL_SIZE = os.getenv("WHISPER_MODEL", "small")
 WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "cpu")
 WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    init_db()
-    yield
-
-
-app = FastAPI(
-    title="FilmLane – Assistant vocal",
-    lifespan=lifespan
-)
+router = APIRouter()
 
 _model = None
 
@@ -76,7 +66,6 @@ def transcribe_pcm16(pcm_bytes: bytes, final: bool = False) -> str:
 
 
 def analyze_transcription(transcription: str) -> dict:
-    """Mistral extraction + catalogue search. Runs outside the async loop."""
     if not transcription.strip():
         return {
             "status": "clarification_required",
@@ -101,7 +90,6 @@ def analyze_transcription(transcription: str) -> dict:
             "message": extraction.clarification_reason or "L'avis n'a pas été identifié.",
         }
 
-    # Use the corrected title first; retain the spoken mention as fallback.
     search_query = extraction.movie_title or extraction.title_mention
     if not search_query:
         return {
@@ -130,15 +118,8 @@ def analyze_transcription(transcription: str) -> dict:
     }
 
 
-@app.get("/")
-async def home():
-    return FileResponse("static/index.html")
-
-
-@app.post("/api/confirm")
+@router.post("/api/confirm")
 async def confirm_movie(payload: ConfirmMovieRequest):
-    """Confirme le film, calcule la note et sauvegarde l'avis."""
-
     result = await asyncio.to_thread(
         capture_movie_feedback,
         payload.movie_title,
@@ -146,7 +127,6 @@ async def confirm_movie(payload: ConfirmMovieRequest):
         payload.selected_tmdb_id,
     )
 
-    # Sauvegarde uniquement si le traitement est réussi.
     if result.get("status") == "success":
         feedback = result.get("feedback")
 
@@ -162,10 +142,16 @@ async def confirm_movie(payload: ConfirmMovieRequest):
             if hasattr(feedback, "model_dump"):
                 result["feedback"] = feedback.model_dump()
 
+            try:
+                recs = recommend_for_user("default", 10)["recommendations"]
+                result["recommendations"] = with_poster(recs)
+            except Exception:
+                pass
+
     return result
 
 
-@app.websocket("/ws/transcribe")
+@router.websocket("/ws/transcribe")
 async def transcribe_stream(websocket: WebSocket):
     await websocket.accept()
 
@@ -210,7 +196,6 @@ async def transcribe_stream(websocket: WebSocket):
                 if payload.get("type") == "stop":
                     pcm = b"".join(audio_parts)
 
-                    # Final ASR pass, then Mistral extraction and catalogue search.
                     transcription = await asyncio.to_thread(
                         transcribe_pcm16, pcm, True
                     )
@@ -238,6 +223,3 @@ async def transcribe_stream(websocket: WebSocket):
             await websocket.close()
         except Exception:
             pass
-
-
-app.mount("/static", StaticFiles(directory="static"), name="static")
