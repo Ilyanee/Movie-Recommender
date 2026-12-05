@@ -1,0 +1,25 @@
+# Core ML / data
+torch
+pandas
+numpy
+
+# API
+fastapi
+uvicorn[standard]
+pydantic
+
+# Voice / ASR
+faster-whisper
+
+# Agent / LLM
+langgraph
+langchain-ollama
+
+# Text matching / phonetic
+rapidfuzz
+metaphone
+
+# Tests
+pytest
+pytest-asyncio
+httpx
