@@ -2,6 +2,30 @@
 
 Movie recommendation system based on deep learning and trained on the Netflix's catalogue up to 2017.
 
+## Démarrage rapide
+
+L'API backend sert à la fois l'API REST et le frontend (HTML/JS/CSS/images). Il n'est **pas** suffisant d'ouvrir le fichier `index.html` directement : il faut lancer le serveur.
+
+```bash
+# 1. Installer les dépendances
+pip install -r requirements.txt
+
+# 2. Lancer Ollama (dans un terminal séparé)
+ollama serve
+ollama pull qwen3.5:4b   # ou le modèle de votre choix (voir ollama list)
+
+# 3. Lancer le backend (depuis FILMLANE/)
+cd FILMLANE
+export OLLAMA_MODEL=qwen3.5:4b
+uvicorn backend.main:app --reload
+```
+
+Puis ouvrez votre navigateur sur **http://localhost:8000**.
+
+Documentation interactive des routes : **http://localhost:8000/docs**
+
+---
+
 Dataset : https://www.kaggle.com/datasets/rounakbanik/the-movies-dataset
 
 ## Architecture
