@@ -1,5 +1,7 @@
-/* FilmLane - Recherche, notation, recommandations (optimisé) */
+/* FilmLane - Recherche, notation, recommandations (API backend) */
 document.addEventListener("DOMContentLoaded", () => {
+  const { searchMovies, popularMovies, recommend, toFilm } = window.FilmLaneAPI || {};
+
   const searchInput = document.getElementById("search-input");
   const btnMic = document.getElementById("btn-mic");
   const moviesContainer = document.getElementById("movies-grid");
@@ -18,14 +20,25 @@ document.addEventListener("DOMContentLoaded", () => {
   const recoTitle  = document.getElementById("reco-title");
   const recoMovie  = document.getElementById("reco-movie");
   const recoRating = document.getElementById("reco-rating");
+  const recoIgnored = document.getElementById("reco-ignored");
+  const recoKSelect = document.getElementById("reco-k");
 
   let selectedRating = 0;
   let currentMovie   = null;
   let debounceTimer  = null;
 
+  // Seeds persistés en sessionStorage : { [tmdb_id]: rating }
+  const SEEDS_KEY = "filmlane_seeds";
+  function getSeeds() {
+    try { return JSON.parse(sessionStorage.getItem(SEEDS_KEY) || "{}"); } catch { return {}; }
+  }
+  function saveSeeds(seeds) {
+    sessionStorage.setItem(SEEDS_KEY, JSON.stringify(seeds));
+  }
+
   // ---------- Render avec DocumentFragment (performance) ----------
   function renderMovies(films) {
-    if (!moviesContainer) return; // page sans grille (movie-detail.html)
+    if (!moviesContainer) return;
     moviesContainer.innerHTML = "";
     if (films.length === 0) {
       if (searchEmpty) searchEmpty.style.display = "block";
@@ -82,23 +95,32 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // ---------- Recherche texte avec debounce ----------
+  // ---------- Recherche texte avec debounce (API) ----------
   if (searchInput) {
-    searchInput.addEventListener("input", (e) => {
+    searchInput.addEventListener("input", async (e) => {
       const q = e.target.value.toLowerCase().trim();
       clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
+      debounceTimer = setTimeout(async () => {
         if (!q) {
-          renderMovies(FILMS);
+          try {
+            const popular = await popularMovies();
+            renderMovies(popular.map(toFilm));
+          } catch (err) {
+            console.warn("popularMovies failed", err);
+            renderMovies([]);
+          }
           if (autocompleteList) autocompleteList.classList.remove("show");
           return;
         }
-        const filtered = FILMS.filter(f =>
-          f.title.toLowerCase().includes(q) ||
-          f.genre.toLowerCase().includes(q)
-        );
-        renderMovies(filtered);
-        showAutocomplete(filtered, q);
+        try {
+          const results = await searchMovies(q);
+          const films = results.map(toFilm);
+          renderMovies(films);
+          showAutocomplete(films, q);
+        } catch (err) {
+          console.warn("searchMovies failed", err);
+          renderMovies([]);
+        }
       }, 150);
     });
   }
@@ -118,18 +140,21 @@ document.addEventListener("DOMContentLoaded", () => {
         btnMic.title = "Dites le titre du film...";
       }
     });
-    recognition.onresult = (event) => {
+    recognition.onresult = async (event) => {
       const transcript = event.results[0][0].transcript;
       if (searchInput) searchInput.value = transcript;
       const q = transcript.toLowerCase().trim();
       clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        const filtered = FILMS.filter(f =>
-          f.title.toLowerCase().includes(q) ||
-          f.genre.toLowerCase().includes(q)
-        );
-        renderMovies(filtered);
-        showAutocomplete(filtered, q);
+      debounceTimer = setTimeout(async () => {
+        try {
+          const results = await searchMovies(q);
+          const films = results.map(toFilm);
+          renderMovies(films);
+          showAutocomplete(films, q);
+        } catch (err) {
+          console.warn("searchMovies (voice) failed", err);
+          renderMovies([]);
+        }
       }, 150);
     };
     recognition.onend = () => { if (btnMic) btnMic.classList.remove("listening"); };
@@ -190,13 +215,19 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   if (btnSeeReco) {
-    btnSeeReco.addEventListener("click", () => {
+    btnSeeReco.addEventListener("click", async () => {
       if (!currentMovie || selectedRating === 0) {
         alert("Veuillez selectionner une note avant de continuer.");
         return;
       }
+      const seeds = getSeeds();
+      seeds[String(currentMovie.id)] = selectedRating;
+      saveSeeds(seeds);
+
       if (overlayRating) overlayRating.classList.remove("open");
-      showRecommendations(currentMovie, selectedRating);
+      currentMovie = null;
+      selectedRating = 0;
+      await showRecommendationsModal();
     });
   }
 
@@ -208,24 +239,55 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   if (closeReco) closeReco.addEventListener("click", () => overlayReco.classList.remove("open"));
 
-  // ---------- Modal recommandations Top-K ----------
-  function showRecommendations(movie, userRating) {
-    const K = 8;
-    const candidates = FILMS.filter(f => f.id !== movie.id && f.genre === movie.genre);
-    candidates.sort((a, b) => b.rating - a.rating);
-    const topK = candidates.slice(0, K);
+  // ---------- Modal recommandations Top-K (via API) ----------
+  async function showRecommendationsModal() {
+    const seeds = Object.entries(getSeeds()).map(([tmdb_id, rating]) => ({
+      tmdb_id: parseInt(tmdb_id, 10),
+      rating: parseInt(rating, 10),
+    }));
+    if (seeds.length === 0) {
+      alert("Aucune note enregistrée. Notez d'abord au moins un film.");
+      return;
+    }
+    const K = recoKSelect ? parseInt(recoKSelect.value, 10) : 10;
+    let data;
+    try {
+      data = await recommend(seeds, K, true);
+    } catch (err) {
+      console.warn("recommend failed", err);
+      if (recoGrid) recoGrid.innerHTML = "<p style='color:#ffb86b;grid-column:1/-1;text-align:center;'>Erreur lors du chargement des recommandations.</p>";
+      if (overlayReco) overlayReco.classList.add("open");
+      return;
+    }
 
-    if (recoTitle) recoTitle.textContent = "Puisque vous avez note \"" + movie.title + "\" " + userRating + " etoile" + (userRating > 1 ? "s" : "") + ", voici des recommandations :";
-    if (recoMovie) recoMovie.textContent = movie.title;
-    if (recoRating) recoRating.textContent = "Votre note : " + userRating + " / 5";
+    const recommendations = data.recommendations || [];
+    const ignored = data.ignored || [];
+    const films = recommendations.map(toFilm).filter(Boolean);
+
+    if (recoTitle) recoTitle.textContent = "Recommandations basées sur vos notes" + (seeds.length > 1 ? ` (${seeds.length} films)` : "");
+    if (recoMovie) recoMovie.textContent = films.length > 0 ? films[0].title : "";
+    if (recoRating) recoRating.textContent = "";
+
+    if (recoIgnored) {
+      if (ignored && ignored.length > 0) {
+        const raisons = ignored.map(i => {
+          const reason = i.reason === "rating<3.5" ? "note < 3,5" : i.reason === "not_in_model" ? "hors catalogue modèle" : i.reason;
+          return `${i.tmdb_id} (${reason})`;
+        }).join(", ");
+        recoIgnored.textContent = `Notes ignorées : ${raisons}`;
+        recoIgnored.style.display = "block";
+      } else {
+        recoIgnored.style.display = "none";
+      }
+    }
 
     if (!recoGrid) return;
     recoGrid.innerHTML = "";
-    if (topK.length === 0) {
-      recoGrid.innerHTML = "<p style='color:#cecaca;grid-column:1/-1;text-align:center;'>Aucune recommandation trouvee.</p>";
+    if (films.length === 0) {
+      recoGrid.innerHTML = "<p style='color:#cecaca;grid-column:1/-1;text-align:center;'>Aucune recommandation trouvée.</p>";
     } else {
       const fragment = document.createDocumentFragment();
-      topK.forEach((film) => {
+      films.forEach((film) => {
         const card = document.createElement("article");
         card.className = "reco-card";
         card.innerHTML = `<img src="${film.image}" alt="${film.title}" loading="lazy" onerror="this.src='images/movie-1.png'"><div class="reco-title">${film.title}</div><div class="reco-rating">${film.rating} / 5 &#9733;</div>`;
@@ -238,38 +300,66 @@ document.addEventListener("DOMContentLoaded", () => {
     if (overlayReco) overlayReco.classList.add("open");
   }
 
+  // Expose pour voice.js
+  window.FilmLane = {
+    openRatingModal,
+    renderRecommendations: showRecommendationsModal,
+  };
+
   // ---------- Clic sur le film de la page movie-detail.html ----------
   const detailImg = document.querySelector(".movie-detail .img img");
-  if (detailImg && FILMS.length > 0) {
+  if (detailImg) {
     detailImg.style.cursor = "pointer";
-    detailImg.addEventListener("click", (e) => {
+    detailImg.addEventListener("click", async (e) => {
       e.preventDefault();
       e.stopPropagation();
-      openRatingModal(FILMS[3]); // Free Guy (4e film de la liste)
+      const titleEl = document.querySelector(".movie-detail .content h4");
+      if (titleEl) {
+        try {
+          const results = await searchMovies(titleEl.textContent.trim());
+          const film = results.map(toFilm)[0];
+          if (film) openRatingModal(film);
+        } catch (err) {
+          console.warn("searchMovies (detail) failed", err);
+        }
+      }
     });
   }
 
-  // ---------- Initialisation ----------
   // ---------- Intercepter les clics sur les liens movie-detail.html (sections statiques) ----------
-  document.addEventListener("click", function(e) {
+  document.addEventListener("click", async function(e) {
     const link = e.target.closest('a[href="movie-detail.html"]');
     if (!link) return;
     e.preventDefault();
     e.stopPropagation();
 
-    // Trouver le film par le titre du h4 le plus proche dans la carte
     const card = link.closest(".card") || link.closest(".movie-card") || link.closest("li");
     let film = null;
     if (card) {
       const titleEl = card.querySelector("h4");
       if (titleEl) {
-        film = FILMS.find(f => f.title === titleEl.textContent.trim());
+        try {
+          const results = await searchMovies(titleEl.textContent.trim());
+          const found = results.map(toFilm)[0];
+          if (found) film = found;
+        } catch (err) {
+          console.warn("searchMovies (link) failed", err);
+        }
       }
     }
-    if (!film && FILMS.length > 0) film = FILMS[0];
     if (film) openRatingModal(film);
   }, true);
 
-  renderMovies(FILMS);
+  // ---------- Initialisation : grille d'accueil avec films populaires ----------
+  (async () => {
+    try {
+      const popular = await popularMovies();
+      renderMovies(popular.map(toFilm));
+    } catch (err) {
+      console.warn("popularMovies (init) failed", err);
+      renderMovies([]);
+    }
+  })();
+
   setupStars();
 });

@@ -1,11 +1,11 @@
-const startButton = document.getElementById("start");
-const stopButton = document.getElementById("stop");
-const statusElement = document.getElementById("status");
-const transcriptElement = document.getElementById("transcript");
-const analysisSection = document.getElementById("analysis");
-const extractedElement = document.getElementById("extracted");
-const candidatesElement = document.getElementById("candidates");
-const finalResultElement = document.getElementById("finalResult");
+const startButton = document.getElementById("voice-start");
+const stopButton = document.getElementById("voice-stop");
+const statusElement = document.getElementById("voice-status");
+const transcriptElement = document.getElementById("voice-transcript");
+const analysisSection = document.getElementById("voice-panel");
+const extractedElement = document.getElementById("voice-candidates");
+const candidatesElement = document.getElementById("voice-candidates");
+const finalResultElement = document.getElementById("voice-candidates");
 
 let socket = null;
 let mediaStream = null;
@@ -222,6 +222,11 @@ async function confirmMovie(tmdbId) {
       <p><strong>Avis :</strong> ${escapeHtml(feedback.opinion)}</p>
     `;
     setStatus("Film confirmé et note calculée.");
+
+    // Recommandations mises à jour après la nouvelle note
+    if (result.recommendations && window.FilmLane && window.FilmLane.renderRecommendations) {
+      window.FilmLane.renderRecommendations(result.recommendations);
+    }
   } catch (error) {
     setStatus(`Erreur lors de la confirmation : ${error.message}`);
     candidatesElement.querySelectorAll("button").forEach(button => button.disabled = false);
@@ -234,5 +239,21 @@ function escapeHtml(value) {
   }[char]));
 }
 
-startButton.addEventListener("click", startRecording);
-stopButton.addEventListener("click", stopRecording);
+if (startButton) startButton.addEventListener("click", startRecording);
+if (stopButton) stopButton.addEventListener("click", stopRecording);
+
+const btnVoiceAvis = document.getElementById("btn-voice-avis");
+const voiceClose = document.getElementById("voice-close");
+const voicePanel = document.getElementById("voice-panel");
+
+if (btnVoiceAvis) {
+  btnVoiceAvis.addEventListener("click", () => {
+    if (voicePanel) voicePanel.style.display = "block";
+    startRecording();
+  });
+}
+if (voiceClose && voicePanel) {
+  voiceClose.addEventListener("click", () => {
+    voicePanel.style.display = "none";
+  });
+}
