@@ -31,8 +31,8 @@ class RecommenderEngine:
         bundle = torch.load(bundle_path, map_location=self.device, weights_only=False)
 
         self.catalog = bundle["movies_catalog"]
-        self.item_features = bundle["item_features_tensor"].to(self.device)
         self.num_items = bundle["num_items"]
+        self.feat_dim = bundle["feat_dim"]
 
         self.model = TwoTowerRecommender(
             num_items=self.num_items,
@@ -40,7 +40,7 @@ class RecommenderEngine:
             embed_dim=bundle["embed_dim"],
             output_dim=bundle["output_dim"],
         ).to(self.device)
-        self.model.load_state_dict(bundle["model_state_dict"])
+        self.model.seed_tower.load_state_dict(bundle["seed_tower_state_dict"])
         self.model.eval()
 
         # SetRankReranker optionnel
@@ -66,9 +66,7 @@ class RecommenderEngine:
         else:
             self.log_pop = torch.zeros(self.num_items, device=self.device)
 
-        with torch.no_grad():
-            all_ids = torch.arange(1, self.num_items, device=self.device)
-            self.catalog_embeds = self.model.candidate_tower(all_ids, self.item_features[1:])
+        self.catalog_embeds = bundle["catalog_embeds"].to(self.device).float()
 
         print(f"Catalogue prêt : {self.num_items - 1} films indexés.\n")
 
@@ -132,7 +130,7 @@ class RecommenderEngine:
             raise ValueError("no_valid_seed")
 
         seed_ids = torch.tensor([seed_ids_list], dtype=torch.long, device=self.device)
-        seed_feats = self.item_features[seed_ids]
+        seed_feats = torch.zeros(len(seed_ids_list), self.feat_dim, device=self.device)
         seed_ratings = torch.tensor([seed_ratings_list], dtype=torch.float32, device=self.device)
         padding_mask = torch.zeros_like(seed_ids, dtype=torch.bool, device=self.device)
 

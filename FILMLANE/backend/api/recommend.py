@@ -1,4 +1,6 @@
-from fastapi import APIRouter
+import logging
+
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from typing import Literal, Optional
 
@@ -11,6 +13,7 @@ from backend.agent.agent import run_text_feedback
 from backend.database.database import save_feedback
 from backend.agent.schemas import MovieFeedbackResult, RatingResult
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -34,7 +37,10 @@ class TextFeedbackRequest(BaseModel):
 @router.post("/api/recommend")
 def recommend_endpoint(payload: RecommendRequest):
     seeds = [s.model_dump() for s in payload.seeds]
-    result = recommend_from_seeds(seeds, top_k=payload.top_k, rerank=payload.rerank)
+    try:
+        result = recommend_from_seeds(seeds, top_k=payload.top_k, rerank=payload.rerank)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     result["recommendations"] = with_poster(result["recommendations"])
     return result
 
@@ -62,7 +68,8 @@ def agent_text(payload: TextFeedbackRequest):
 
                 recs = recommend_for_user("default", 10)["recommendations"]
                 result["recommendations"] = with_poster(recs)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.exception("recommend_for_user a échoué")
+                result["recommendations_error"] = str(e)
 
     return result

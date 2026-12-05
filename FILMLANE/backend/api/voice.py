@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 
 import numpy as np
@@ -16,6 +17,8 @@ from backend.tools.tools import (
 from backend.database.database import init_db, save_feedback
 from backend.services.recommender_service import recommend_for_user, with_poster
 from contextlib import asynccontextmanager
+
+logger = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16_000
 TRANSCRIBE_EVERY_SECONDS = 3.0
@@ -66,7 +69,9 @@ def transcribe_pcm16(pcm_bytes: bytes, final: bool = False) -> str:
 
 
 def analyze_transcription(transcription: str) -> dict:
+    logger.info("analyze_transcription debut: transcription=%r", transcription[:80])
     if not transcription.strip():
+        logger.info("analyze_transcription fin: clarification_required (transcription vide)")
         return {
             "status": "clarification_required",
             "message": "Aucune parole n'a été détectée.",
@@ -84,6 +89,7 @@ def analyze_transcription(transcription: str) -> dict:
     }
 
     if not extraction.opinion:
+        logger.info("analyze_transcription fin: clarification_required (pas d'opinion)")
         return {
             "status": "clarification_required",
             **result,
@@ -92,6 +98,7 @@ def analyze_transcription(transcription: str) -> dict:
 
     search_query = extraction.movie_title or extraction.title_mention
     if not search_query:
+        logger.info("analyze_transcription fin: clarification_required (pas de titre)")
         return {
             "status": "clarification_required",
             **result,
@@ -103,6 +110,7 @@ def analyze_transcription(transcription: str) -> dict:
         candidates = search_movie(extraction.title_mention)
 
     if not candidates:
+        logger.info("analyze_transcription fin: movie_not_found pour %r", search_query)
         return {
             "status": "movie_not_found",
             **result,
@@ -110,6 +118,7 @@ def analyze_transcription(transcription: str) -> dict:
             "message": "Aucun film correspondant trouvé dans le catalogue.",
         }
 
+    logger.info("analyze_transcription fin: selection_required (%d candidats)", len(candidates))
     return {
         "status": "selection_required",
         **result,
@@ -142,11 +151,14 @@ async def confirm_movie(payload: ConfirmMovieRequest):
             if hasattr(feedback, "model_dump"):
                 result["feedback"] = feedback.model_dump()
 
+            logger.info("recommend_for_user debut: user=default top_k=10")
             try:
                 recs = recommend_for_user("default", 10)["recommendations"]
                 result["recommendations"] = with_poster(recs)
-            except Exception:
-                pass
+                logger.info("recommend_for_user fin: %d recommandations", len(recs))
+            except Exception as e:
+                logger.exception("recommend_for_user a échoué")
+                result["recommendations_error"] = str(e)
 
     return result
 

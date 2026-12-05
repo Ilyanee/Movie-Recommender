@@ -1,10 +1,13 @@
 import json
+import logging
 import os
 import re
 import unicodedata
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 import pandas as pd
 from faster_whisper import WhisperModel
@@ -719,6 +722,7 @@ def capture_movie_feedback(
     selected_tmdb_id: Optional[int] = None,
 ) -> dict:
     """Recherche le film, vérifie la sélection, puis analyse l'avis."""
+    logger.info("capture_movie_feedback debut: title=%r selected_tmdb_id=%s", movie_title, selected_tmdb_id)
 
     try:
         user_input = MovieOpinionInput(
@@ -726,17 +730,20 @@ def capture_movie_feedback(
             opinion=opinion,
         )
     except ValidationError as error:
+        logger.info("capture_movie_feedback fin: invalid_input")
         return {"status": "invalid_input", "errors": error.errors()}
 
     candidates = search_movie(user_input.movie_title)
 
     if not candidates:
+        logger.info("capture_movie_feedback fin: movie_not_found")
         return {
             "status": "movie_not_found",
             "message": "Aucun film correspondant trouvé.",
         }
 
     if selected_tmdb_id is None:
+        logger.info("capture_movie_feedback fin: selection_required (%d candidats)", len(candidates))
         return {
             "status": "selection_required",
             "candidates": candidates,
@@ -751,6 +758,7 @@ def capture_movie_feedback(
     )
 
     if selected_movie is None:
+        logger.info("capture_movie_feedback fin: invalid_selection")
         return {
             "status": "invalid_selection",
             "message": "Identifiant de film invalide.",
@@ -767,6 +775,7 @@ def capture_movie_feedback(
         evaluation=evaluation,
     )
 
+    logger.info("capture_movie_feedback fin: success (tmdb_id=%s rating=%s)", selected_movie["tmdb_id"], evaluation.rating)
     return {"status": "success", "feedback": result}
 
 
