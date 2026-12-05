@@ -270,7 +270,7 @@ document.addEventListener("DOMContentLoaded", () => {
             saveSeeds(seeds);
           }
           if (overlayRating) overlayRating.classList.remove("open");
-          await showRecommendationsModal();
+          await showRecommendationsModal(result.recommendations || null);
         } else {
           if (opinionResult) opinionResult.textContent = result.message || "Erreur inconnue.";
         }

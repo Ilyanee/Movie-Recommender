@@ -103,8 +103,8 @@ def test_confirm_returns_summary_with_mock(summary_client):
     assert summary["note_ignoree"] is False  # 5 >= 3.5
 
 
-def test_agent_text_returns_summary(summary_client):
-    """POST /api/agent/text doit retourner result.summary avec les bons champs."""
+def test_agent_text_returns_summary_and_recommendations(summary_client):
+    """POST /api/agent/text doit retourner result.summary ET result.recommendations (flux texte complet)."""
     client = summary_client
 
     inception_results = search_movie("Inception")
@@ -130,7 +130,65 @@ def test_agent_text_returns_summary(summary_client):
     assert summary["score"] == 5
     assert summary["sentiment"] == "positive"
     assert summary["opinion"] == "j'ai adoré"
-    assert summary["note_ignoree"] is False
+    assert summary["note_ignoree"] is False  # 5 >= 3.5
+
+    # Les recommandations doivent être présentes et non vides
+    recs = result.get("recommendations")
+    assert recs is not None and len(recs) > 0, f"Recommandations vides ou absentes: {recs}"
+
+    # Aucun seed (film déjà noté) dans les recommandations
+    rec_tmdb_ids = [r["tmdb_id"] for r in recs]
+    assert inception_tmdb_id not in rec_tmdb_ids, (
+        f"Le seed {inception_tmdb_id} ne doit pas apparaître dans les recommandations"
+    )
+
+    # Aucune erreur silencieuse
+    assert "recommendations_error" not in result, (
+        f"Erreur silencieuse détectée: {result.get('recommendations_error')}"
+    )
+
+
+def test_agent_text_low_rating_ignored(summary_client):
+    """POST /api/agent/text avec un avis négatif (rating < 3.5) -> note_ignoree=True, pas de recommandations."""
+    client = summary_client
+
+    inception_results = search_movie("Inception")
+    assert len(inception_results) > 0
+    inception_tmdb_id = inception_results[0]["tmdb_id"]
+
+    # Monkeypatch opinion_to_rating pour retourner une note 2 (< 3.5)
+    from backend.agent.schemas import RatingResult
+
+    low_rating = RatingResult(
+        rating=2,
+        sentiment="negative",
+        confidence=0.9,
+        reason="test low rating",
+    )
+    import backend.tools.tools as tools_module
+
+    original_opinion_to_rating = tools_module.opinion_to_rating
+    tools_module.opinion_to_rating = lambda opinion: low_rating
+
+    try:
+        response = client.post(
+            "/api/agent/text",
+            json={
+                "movie_title": "Inception",
+                "opinion": "je n'ai pas aimé",
+                "selected_tmdb_id": inception_tmdb_id,
+            },
+        )
+        assert response.status_code == 200, f"Status {response.status_code}: {response.text}"
+        result = response.json()
+
+        assert result.get("status") == "success", f"Statut inattendu: {result}"
+        summary = result.get("summary", {})
+        assert summary.get("note_ignoree") is True, (
+            f"note_ignoree doit être True pour rating < 3.5, obtenu: {summary}"
+        )
+    finally:
+        tools_module.opinion_to_rating = original_opinion_to_rating
 
 
 def test_summary_none_rating_when_rating_none(monkeypatch, tmp_path):
